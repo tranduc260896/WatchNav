@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import UIKit
 
 struct NavigationMapView: UIViewRepresentable {
     let route: NavRoute?

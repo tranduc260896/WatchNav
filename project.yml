@@ -15,8 +15,6 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     PRODUCT_NAME: VietWatchNav
     DEVELOPMENT_TEAM: ""
-    CODE_SIGN_STYLE: Manual
-    CODE_SIGN_IDENTITY: ""
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 
 targets:
@@ -30,6 +28,7 @@ targets:
       - path: VietWatchNav
         excludes:
           - "**/*.md"
+          - "Info.plist"
     info:
       path: VietWatchNav/Info.plist
       properties:
