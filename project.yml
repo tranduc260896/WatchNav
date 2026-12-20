@@ -1,0 +1,69 @@
+name: VietWatchNav
+options:
+  bundleIdPrefix: com.vietwatchnav
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.0"
+  generateEmptyDirectories: false
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: NO
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    PRODUCT_NAME: VietWatchNav
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  VietWatchNav:
+    type: application
+    platform: iOS
+    scheme:
+      testTargets:
+        - VietWatchNavTests
+    sources:
+      - path: VietWatchNav
+        excludes:
+          - "**/*.md"
+    info:
+      path: VietWatchNav/Info.plist
+      properties:
+        CFBundleDisplayName: VietWatchNav
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSLocationWhenInUseUsageDescription: "VietWatchNav cần quyền vị trí để hiển thị bản đồ và dẫn đường theo thời gian thực."
+        NSLocationAlwaysAndWhenInUseUsageDescription: "VietWatchNav cần quyền vị trí chạy nền để tiếp tục chỉ đường và gửi mũi tên sang đồng hồ Huawei Watch GT 4 khi bạn khóa màn hình điện thoại."
+        UIBackgroundModes:
+          - location
+          - audio
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vietwatchnav.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: VietWatchNav/Info.plist
+
+  VietWatchNavTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: VietWatchNavTests
+    dependencies:
+      - target: VietWatchNav
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vietwatchnav.tests
+        GENERATE_INFOPLIST_FILE: YES
