@@ -2,9 +2,15 @@ import SwiftUI
 import MapKit
 import UIKit
 
+final class StyledRoutePolyline: MKPolyline {
+    var isSelectedRoute: Bool = false
+}
+
 struct NavigationMapView: UIViewRepresentable {
-    let route: NavRoute?
+    let candidateRoutes: [NavRoute]
+    let selectedRoute: NavRoute?
     let screenMode: AppScreenMode
+    let showLiveTraffic: Bool
     let userCoordinate: Coordinate?
     let simulatedCoordinate: Coordinate?
     let snappedCoordinate: Coordinate?
@@ -22,13 +28,13 @@ struct NavigationMapView: UIViewRepresentable {
         let mapView = MKMapView(frame: .zero)
         mapView.delegate = context.coordinator
         mapView.showsUserLocation = true
+        mapView.showsTraffic = showLiveTraffic
         mapView.showsCompass = false
         mapView.showsScale = false
         mapView.pointOfInterestFilter = .includingAll
         mapView.isPitchEnabled = true
         mapView.isRotateEnabled = true
 
-        // Default camera centered on Ho Chi Minh City until GPS arrives
         let initialRegion = MKCoordinateRegion(
             center: NavigationViewModel.defaultOrigin.clCoordinate,
             latitudinalMeters: 3500,
@@ -56,9 +62,14 @@ struct NavigationMapView: UIViewRepresentable {
     func updateUIView(_ mapView: MKMapView, context: Context) {
         context.coordinator.parent = self
 
-        // 1. Update route polyline & destination pin only when route changes
-        if context.coordinator.lastRoute != route {
-            context.coordinator.lastRoute = route
+        if mapView.showsTraffic != showLiveTraffic {
+            mapView.showsTraffic = showLiveTraffic
+        }
+
+        // 1. Update route polylines (alternate routes in muted gray underneath, selected route in emerald on top)
+        let routeKey = candidateRoutes.map(\.id).joined(separator: "|") + "::" + (selectedRoute?.id ?? "") + "::" + "\(screenMode)"
+        if context.coordinator.lastRouteKey != routeKey {
+            context.coordinator.lastRouteKey = routeKey
             mapView.removeOverlays(mapView.overlays)
 
             if let oldDest = context.coordinator.destinationAnnotation {
@@ -66,11 +77,21 @@ struct NavigationMapView: UIViewRepresentable {
                 context.coordinator.destinationAnnotation = nil
             }
 
-            if let route, route.coordinates.count >= 2 {
-                let clCoords = route.coordinates.map(\.clCoordinate)
-                let polyline = MKPolyline(coordinates: clCoords, count: clCoords.count)
-                mapView.addOverlay(polyline)
+            let routesToDraw: [NavRoute]
+            if screenMode == .routePreview {
+                routesToDraw = candidateRoutes.filter { $0.id != selectedRoute?.id } + (selectedRoute.map { [$0] } ?? [])
+            } else {
+                routesToDraw = selectedRoute.map { [$0] } ?? []
+            }
 
+            for r in routesToDraw where r.coordinates.count >= 2 {
+                let clCoords = r.coordinates.map(\.clCoordinate)
+                let poly = StyledRoutePolyline(coordinates: clCoords, count: clCoords.count)
+                poly.isSelectedRoute = (r.id == selectedRoute?.id)
+                mapView.addOverlay(poly)
+            }
+
+            if let route = selectedRoute {
                 let pin = MKPointAnnotation()
                 pin.coordinate = route.destinationCoordinate.clCoordinate
                 pin.title = route.destinationName
@@ -79,7 +100,7 @@ struct NavigationMapView: UIViewRepresentable {
             }
         }
 
-        // 2. Update simulated puck annotation when simulating
+        // 2. Update simulated driver puck
         if let sim = simulatedCoordinate {
             if let existing = context.coordinator.simulatorAnnotation {
                 existing.coordinate = sim.clCoordinate
@@ -121,9 +142,17 @@ struct NavigationMapView: UIViewRepresentable {
             }
 
         case .routePreview:
-            if didTriggerRecenter, let polyline = mapView.overlays.first as? MKPolyline {
-                let padding = UIEdgeInsets(top: 130, left: 48, bottom: 260, right: 48)
-                mapView.setVisibleMapRect(polyline.boundingMapRect, edgePadding: padding, animated: true)
+            if didTriggerRecenter {
+                var unionRect: MKMapRect?
+                for overlay in mapView.overlays {
+                    if let poly = overlay as? MKPolyline {
+                        unionRect = unionRect?.union(poly.boundingMapRect) ?? poly.boundingMapRect
+                    }
+                }
+                if let rect = unionRect {
+                    let padding = UIEdgeInsets(top: 120, left: 48, bottom: 320, right: 48)
+                    mapView.setVisibleMapRect(rect, edgePadding: padding, animated: true)
+                }
             }
 
         case .navigating:
@@ -141,7 +170,7 @@ struct NavigationMapView: UIViewRepresentable {
             }
 
         case .arrived:
-            if didTriggerRecenter, let dest = route?.destinationCoordinate {
+            if didTriggerRecenter, let dest = selectedRoute?.destinationCoordinate {
                 let region = MKCoordinateRegion(
                     center: dest.clCoordinate,
                     latitudinalMeters: 450,
@@ -156,7 +185,7 @@ struct NavigationMapView: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         var parent: NavigationMapView
-        var lastRoute: NavRoute?
+        var lastRouteKey: String = ""
         var lastRecenterTrigger: Int = -1
         var didCenterOnFirstGPS: Bool = false
         var destinationAnnotation: MKPointAnnotation?
@@ -167,10 +196,15 @@ struct NavigationMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            if let polyline = overlay as? MKPolyline {
-                let renderer = MKPolylineRenderer(polyline: polyline)
-                renderer.strokeColor = UIColor(red: 0.06, green: 0.78, blue: 0.49, alpha: 0.95)
-                renderer.lineWidth = 7.0
+            if let styled = overlay as? StyledRoutePolyline {
+                let renderer = MKPolylineRenderer(polyline: styled)
+                if styled.isSelectedRoute {
+                    renderer.strokeColor = UIColor(red: 0.06, green: 0.78, blue: 0.49, alpha: 0.96)
+                    renderer.lineWidth = 7.5
+                } else {
+                    renderer.strokeColor = UIColor(red: 0.55, green: 0.62, blue: 0.72, alpha: 0.65)
+                    renderer.lineWidth = 5.0
+                }
                 renderer.lineCap = .round
                 renderer.lineJoin = .round
                 return renderer

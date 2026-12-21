@@ -1,0 +1,19 @@
+<stack class="root">
+    <!-- Two alternating 240x240 canvases: Huawei LiteOS canvas has no clearRect -->
+    <div class="map-wrap">
+        <canvas if="{{useCanvasA}}" ref="canvasA" class="minimap"></canvas>
+        <canvas if="{{!useCanvasA}}" ref="canvasB" class="minimap"></canvas>
+    </div>
+
+    <!-- Top Maneuver HUD -->
+    <div class="top-hud">
+        <text class="arrow">{{arrow}}</text>
+        <text class="dist">{{distanceText}}</text>
+    </div>
+
+    <!-- Bottom Road & ETA HUD -->
+    <div class="bottom-hud">
+        <text class="road">{{roadText}}</text>
+        <text class="meta">{{etaText}}</text>
+    </div>
+</stack>

@@ -5,10 +5,12 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            // Full-screen MapKit view
+            // Full-screen MapKit view with live traffic & multi-route overlays
             NavigationMapView(
-                route: viewModel.activeRoute,
+                candidateRoutes: viewModel.candidateRoutes,
+                selectedRoute: viewModel.activeRoute,
                 screenMode: viewModel.screenMode,
+                showLiveTraffic: viewModel.showLiveTraffic,
                 userCoordinate: viewModel.userCoordinate,
                 simulatedCoordinate: viewModel.simulatedCoordinate,
                 snappedCoordinate: viewModel.progress?.snappedCoordinate,
@@ -30,26 +32,33 @@ struct ContentView: View {
             VStack(spacing: 10) {
                 topOverlay
 
+                if let suggestion = viewModel.fasterRouteSuggestion, viewModel.screenMode == .navigating {
+                    fasterRouteBanner(suggestion)
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
                 if let banner = viewModel.statusBanner {
                     Text(banner)
                         .font(.caption.weight(.semibold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(Color.black.opacity(0.8))
+                        .background(Color.black.opacity(0.82))
                         .clipShape(Capsule())
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
                 Spacer()
 
-                // Floating Watch GT 4 preview & quick action buttons
+                // Floating Watch GT 4 Mini-Map preview & right quick controls
                 HStack(alignment: .bottom) {
                     if viewModel.screenMode == .navigating,
                        viewModel.showWatchPreview,
                        let progress = viewModel.progress {
                         WatchPreviewView(
                             progress: progress,
+                            miniMap: viewModel.miniMapSnapshot,
                             lastMessage: viewModel.lastWatchMessage,
                             onDismiss: { viewModel.showWatchPreview = false }
                         )
@@ -74,7 +83,7 @@ struct ContentView: View {
                     ProgressView()
                         .progressViewStyle(.circular)
                         .tint(.white)
-                    Text("Đang tính tuyến đường...")
+                    Text("Đang tìm đường đỡ kẹt nhất...")
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(.white)
                 }
@@ -85,6 +94,7 @@ struct ContentView: View {
         }
         .animation(.easeInOut(duration: 0.22), value: viewModel.screenMode)
         .animation(.easeInOut(duration: 0.22), value: viewModel.statusBanner)
+        .animation(.easeInOut(duration: 0.22), value: viewModel.fasterRouteSuggestion)
         .sheet(isPresented: $viewModel.isSearchSheetPresented) {
             SearchSheetView(viewModel: viewModel)
         }
@@ -153,6 +163,45 @@ struct ContentView: View {
         }
     }
 
+    private func fasterRouteBanner(_ suggestion: SmartRouteSelector.FasterRouteSuggestion) -> some View {
+        let mins = max(1, Int((suggestion.savedSeconds / 60.0).rounded()))
+        return HStack(spacing: 10) {
+            Image(systemName: "bolt.fill")
+                .foregroundColor(.yellow)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Đường né kẹt nhanh hơn \(mins) phút")
+                    .font(.subheadline.bold())
+                    .foregroundColor(.white)
+                Text(suggestion.route.routeLabel)
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.8))
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button("Đổi") {
+                viewModel.acceptFasterRouteSuggestion()
+            }
+            .font(.caption.bold())
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Color(red: 0.06, green: 0.78, blue: 0.49))
+            .foregroundColor(.black)
+            .clipShape(Capsule())
+
+            Button {
+                viewModel.dismissFasterRouteSuggestion()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.bold())
+                    .foregroundColor(.white.opacity(0.7))
+            }
+        }
+        .padding(12)
+        .background(Color(red: 0.10, green: 0.16, blue: 0.26).opacity(0.96))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.4), radius: 8, x: 0, y: 4)
+    }
+
     // MARK: - Floating Right Buttons
 
     private var floatingActionButtons: some View {
@@ -160,6 +209,15 @@ struct ContentView: View {
             if viewModel.screenMode == .navigating {
                 circleButton(icon: viewModel.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill") {
                     viewModel.voiceEnabled.toggle()
+                }
+            }
+
+            if viewModel.screenMode == .idle || viewModel.screenMode == .routePreview {
+                circleButton(
+                    icon: "car.2.fill",
+                    tint: viewModel.showLiveTraffic ? Color(red: 0.20, green: 0.88, blue: 0.62) : .white
+                ) {
+                    viewModel.showLiveTraffic.toggle()
                 }
             }
 
@@ -175,11 +233,11 @@ struct ContentView: View {
         }
     }
 
-    private func circleButton(icon: String, action: @escaping () -> Void) -> some View {
+    private func circleButton(icon: String, tint: Color = .white, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundColor(tint)
                 .frame(width: 46, height: 46)
                 .background(Color(red: 0.07, green: 0.10, blue: 0.16).opacity(0.92))
                 .clipShape(Circle())
@@ -275,37 +333,82 @@ struct ContentView: View {
         }
     }
 
-    private func routePreviewCard(_ route: NavRoute) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func routePreviewCard(_ selected: NavRoute) -> some View {
+        let fastestDuration = viewModel.candidateRoutes.map(\.totalDurationSeconds).min() ?? selected.totalDurationSeconds
+
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(route.destinationName)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(selected.destinationName)
                         .font(.headline)
                         .foregroundColor(.white)
-                        .lineLimit(2)
-
-                    HStack(spacing: 6) {
-                        Text(NavFormatters.duration(route.totalDurationSeconds))
-                            .font(.title3.bold())
-                            .foregroundColor(Color(red: 0.20, green: 0.88, blue: 0.62))
-                        Text("(\(NavFormatters.distance(route.totalDistanceMeters)))")
-                            .font(.subheadline)
-                            .foregroundColor(.white.opacity(0.8))
-                    }
-
-                    Text("\(route.providerName) • \(route.vehicle.displayName) • \(route.steps.count) chặng")
+                        .lineLimit(1)
+                    Text("\(selected.providerName) • \(selected.vehicle.displayName) • \(viewModel.candidateRoutes.count) cung đường")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
-
                 Spacer()
-
                 Button {
                     viewModel.clearRoute()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.title2)
                         .foregroundColor(.gray)
+                }
+            }
+
+            // Smart route comparison chips (tap to switch between least-congested & alternative routes)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(viewModel.candidateRoutes) { candidate in
+                        let isSelected = (candidate.id == selected.id)
+                        let extraMins = Int(((candidate.totalDurationSeconds - fastestDuration) / 60.0).rounded())
+
+                        Button {
+                            viewModel.selectCandidateRoute(candidate)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 5) {
+                                    Circle()
+                                        .fill(trafficColor(candidate.trafficLevel))
+                                        .frame(width: 8, height: 8)
+                                    Text(candidate.isRecommended ? "Đỡ kẹt nhất" : candidate.trafficLevel.label)
+                                        .font(.caption2.bold())
+                                        .foregroundColor(candidate.isRecommended ? Color(red: 0.20, green: 0.88, blue: 0.62) : trafficColor(candidate.trafficLevel))
+                                    Spacer(minLength: 4)
+                                    if extraMins > 0 {
+                                        Text("+\(extraMins)p")
+                                            .font(.caption2.bold())
+                                            .foregroundColor(.orange)
+                                    }
+                                }
+
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text(NavFormatters.duration(candidate.totalDurationSeconds))
+                                        .font(.headline.bold())
+                                        .foregroundColor(.white)
+                                    Text(NavFormatters.distance(candidate.totalDistanceMeters))
+                                        .font(.caption)
+                                        .foregroundColor(.white.opacity(0.75))
+                                }
+
+                                Text(candidate.routeLabel.isEmpty ? candidate.providerName : candidate.routeLabel)
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .padding(10)
+                            .frame(width: 158, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(isSelected ? Color(red: 0.06, green: 0.78, blue: 0.49).opacity(0.20) : Color.white.opacity(0.07))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(isSelected ? Color(red: 0.20, green: 0.88, blue: 0.62) : Color.white.opacity(0.12), lineWidth: isSelected ? 2 : 1)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -347,5 +450,14 @@ struct ContentView: View {
                 .fill(Color(red: 0.07, green: 0.10, blue: 0.16).opacity(0.96))
                 .shadow(color: .black.opacity(0.45), radius: 14, x: 0, y: -4)
         )
+    }
+
+    private func trafficColor(_ level: TrafficLevel) -> Color {
+        switch level {
+        case .smooth: return Color(red: 0.20, green: 0.88, blue: 0.62)
+        case .moderate: return .yellow
+        case .heavy: return .red
+        case .unknown: return .gray
+        }
     }
 }

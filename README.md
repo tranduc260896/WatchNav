@@ -2,16 +2,18 @@
 
 Ứng dụng dẫn đường **100% miễn phí** cho **iPhone**, đồng bộ mũi tên chỉ đường, khoảng cách, tên đường và giờ đến (ETA) sang đồng hồ **Huawei Watch GT 4** — **không cần máy Mac** để build và **không cần tài khoản Apple Developer trả phí**.
 
-## Tính năng (Giai đoạn 1)
+## Tính năng (v1.1)
 
-- **Bản đồ & Tìm kiếm miễn phí vĩnh viễn:** Dùng Apple MapKit tích hợp sẵn (không cần API key).
-- **Tìm đường Xe máy / Ô tô / Đi bộ (tiếng Việt):** Dùng **Valhalla OSM** (`valhalla1.openstreetmap.de`, miễn phí, không cần API key), có **tự động chuyển sang Apple Maps** nếu Valhalla bận.
-- **Nhấn giữ lên bản đồ** để ghim điểm đến bất kỳ.
+- **Chọn đường thông minh né kẹt xe (100% miễn phí):**
+  - Hiển thị lớp **kẹt xe trực tiếp (`showsTraffic`)** xanh/vàng/đỏ ngay trên bản đồ iPhone.
+  - Tự động tìm & so sánh **2–3 tuyến thay thế** kết hợp **Apple Maps Live Traffic** (miễn phí, không cần key) + **Valhalla OSM Xe máy** (và tùy chọn **TomTom API Key miễn phí 20.000 lượt/tháng** trong Cài đặt để xem kẹt xe riêng cho xe máy).
+  - Tự chọn sẵn cung đường **Đỡ kẹt nhất** và hiển thị thẻ so sánh (`Thông thoáng` / `Đông vừa` / `Có kẹt xe`, chênh `+X phút`) để chạm đổi tuyến ngay.
+  - **Tự rà soát kẹt xe giữa chuyến (mỗi 3 phút):** nếu phát hiện đường khác nhanh hơn tối thiểu 3 phút → hiện thanh gợi ý 1 chạm đổi tuyến + báo rung lên GT 4.
+- **Mini-Map Vector xoay theo hướng chạy (`MiniMapProjector`):**
+  - Hiển thị trực tiếp **Mini-Map Vector** trong khung xem trước mặt đồng hồ tròn GT 4 trên iPhone.
+  - Kèm sẵn trọn bộ mã nguồn app đồng hồ Huawei GT 4 tại thư mục [WatchApp/](WatchApp/README.md) (Lite Wearable HML/CSS/JS vẽ `<canvas>` 2 lớp luân phiên) sẵn sàng ký Debug Profile & sideload lên GT 4.
 - **Đồng bộ Huawei Watch GT 4 qua thông báo ANCS (Huawei Health):** Tự động bắn thông báo kèm mũi tên (`↑ ↖ ← ↙ ↗ → ↘ ↺ ⟳ ★`) tại các mốc thông minh **`500m → 250m → 120m → 50m → 20m`**, khi chuyển ngã rẽ, đi lệch tuyến và khi đến nơi (tự xóa thông báo cũ để không spam).
-- **Đọc giọng nói tiếng Việt** (chạy nền ngay cả khi khóa màn hình iPhone).
-- **Tự phát hiện đi lạc & tìm lại đường (Reroute).**
-- **Chế độ Chạy thử (Demo GPS)** & **Khung xem trước mặt đồng hồ tròn GT 4** để test ngay tại bàn.
-- **Kiến trúc cắm rời:** Dễ dàng nâng cấp lên Giai đoạn 2 (app HML/JS riêng trên Watch GT 4 + mini-map vector `<canvas>` qua BLE) hoặc thêm `VietmapRoutingProvider` mà không phải sửa lõi điều hướng.
+- **Đọc giọng nói tiếng Việt** (chạy nền ngay cả khi khóa màn hình iPhone) + **Chế độ Chạy thử (Demo GPS)**.
 
 ---
 

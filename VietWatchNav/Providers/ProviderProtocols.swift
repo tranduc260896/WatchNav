@@ -3,6 +3,7 @@ import Foundation
 enum RoutingError: LocalizedError {
     case invalidResponse
     case noRouteFound
+    case missingAPIKey(String)
     case serverError(String)
 
     var errorDescription: String? {
@@ -11,22 +12,44 @@ enum RoutingError: LocalizedError {
             return "Dữ liệu tuyến đường không hợp lệ."
         case .noRouteFound:
             return "Không tìm thấy đường đi phù hợp."
+        case .missingAPIKey(let provider):
+            return "Chưa nhập API key miễn phí cho \(provider) trong Cài đặt."
         case .serverError(let msg):
             return msg
         }
     }
 }
 
-/// Pluggable routing interface (mirrors Vietmap's decoupled `Directions` layer).
-/// Swap or add `VietmapRoutingProvider` here without changing navigation or watch sync code.
+/// Pluggable routing interface supporting multiple alternative routes for smart traffic selection.
 protocol RoutingProvider {
     var name: String { get }
+    var supportsLiveTraffic: Bool { get }
+    func calculateRoutes(
+        from origin: Coordinate,
+        to destination: Coordinate,
+        destinationName: String,
+        vehicle: VehicleProfile
+    ) async throws -> [NavRoute]
+}
+
+extension RoutingProvider {
     func calculateRoute(
         from origin: Coordinate,
         to destination: Coordinate,
         destinationName: String,
         vehicle: VehicleProfile
-    ) async throws -> NavRoute
+    ) async throws -> NavRoute {
+        let routes = try await calculateRoutes(
+            from: origin,
+            to: destination,
+            destinationName: destinationName,
+            vehicle: vehicle
+        )
+        guard let first = routes.first else {
+            throw RoutingError.noRouteFound
+        }
+        return first
+    }
 }
 
 protocol SearchProvider {

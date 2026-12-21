@@ -1,14 +1,11 @@
 import Foundation
 
-/// Decides *when* to push navigation updates to the watch and builds compact `WatchAlertMessage` payloads.
-/// Prevents spamming ANCS/Bluetooth while ensuring timely vibrations before every turn.
+/// Decides *when* to push navigation updates to the watch and builds compact `WatchAlertMessage` payloads
+/// (including vector mini-map coordinates for Phase 2 Watch GT 4 `<canvas>`).
 final class WatchSyncCoordinator {
     struct Configuration {
-        /// Distance milestones (descending, in meters) that trigger an alert before a turn.
         let milestones: [Double]
-        /// Minimum seconds between regular milestone alerts.
         let minimumCooldownSeconds: TimeInterval
-        /// Strip Vietnamese diacritics for ASCII-only watch display if desired.
         var stripDiacritics: Bool
 
         static let `default` = Configuration(
@@ -51,16 +48,46 @@ final class WatchSyncCoordinator {
         transport.sendStop()
     }
 
-    /// Evaluates the latest navigation progress and dispatches an alert if a milestone/transition is hit.
-    /// Returns the dispatched `WatchAlertMessage` if one was sent (useful for voice guidance & unit tests).
+    /// Sends a one-off smart traffic alert to the watch when a faster less-congested route is found mid-trip.
+    func sendFasterRouteAlert(savedMinutes: Int, routeLabel: String, now: Date = Date()) {
+        guard isEnabled else { return }
+        let packet = NavPacket(
+            t: "nav",
+            st: NavStatus.navigating.rawValue,
+            ic: ManeuverType.straight.rawValue,
+            d: 0,
+            rd: formatText(routeLabel),
+            td: 0,
+            eta: "--:--",
+            spd: 0,
+            vib: 1
+        )
+        let msg = WatchAlertMessage(
+            title: formatText("⚡ Đường né kẹt nhanh hơn \(savedMinutes)p"),
+            subtitle: "",
+            body: formatText("\(routeLabel) • Mở iPhone để đổi tuyến"),
+            packet: packet,
+            isUrgent: true,
+            timestamp: now
+        )
+        sentCount += 1
+        lastMessage = msg
+        transport.send(msg)
+        onMessageSent?(msg)
+    }
+
     @discardableResult
-    func evaluate(_ progress: NavProgress, now: Date = Date()) -> WatchAlertMessage? {
+    func evaluate(
+        _ progress: NavProgress,
+        miniMap: MiniMapSnapshot? = nil,
+        now: Date = Date()
+    ) -> WatchAlertMessage? {
         guard isEnabled else { return nil }
 
         // 1. Arrival (send once)
         if progress.status == .arrived {
             guard lastSentStatus != .arrived else { return nil }
-            let msg = buildMessage(from: progress, vibrateLevel: 2, isUrgent: true, now: now)
+            let msg = buildMessage(from: progress, miniMap: miniMap, vibrateLevel: 2, isUrgent: true, now: now)
             dispatch(msg, status: .arrived, now: now)
             return msg
         }
@@ -99,32 +126,27 @@ final class WatchSyncCoordinator {
             lastAnnouncedStepIndex = progress.displayStepIndex
             announcedMilestonesForStep.removeAll()
 
-            // Pre-mark milestones that are already strictly larger than current distance
-            // so we don't fire stale alerts like "500m" when a step is only 150m long.
             for m in configuration.milestones where m > progress.distanceToNextTurnMeters {
                 announcedMilestonesForStep.insert(Int(m))
             }
 
             let vib = progress.distanceToNextTurnMeters <= 60 ? 2 : 1
-            let msg = buildMessage(from: progress, vibrateLevel: vib, isUrgent: true, now: now)
+            let msg = buildMessage(from: progress, miniMap: miniMap, vibrateLevel: vib, isUrgent: true, now: now)
             dispatch(msg, status: .navigating, now: now)
             return msg
         }
 
-        // Same step: check cooldown and crossed milestones
         if let lastSentDate, now.timeIntervalSince(lastSentDate) < configuration.minimumCooldownSeconds {
             return nil
         }
 
         let dist = progress.distanceToNextTurnMeters
-        // Find the smallest (most immediate) unannounced milestone that we just reached/crossed
         let crossed = configuration.milestones
             .filter { dist <= $0 && !announcedMilestonesForStep.contains(Int($0)) }
             .min()
 
         guard let hitMilestone = crossed else { return nil }
 
-        // Mark this milestone and any larger ones as announced
         for m in configuration.milestones where m >= hitMilestone {
             announcedMilestonesForStep.insert(Int(m))
         }
@@ -132,6 +154,7 @@ final class WatchSyncCoordinator {
         let isImmediate = hitMilestone <= 60
         let msg = buildMessage(
             from: progress,
+            miniMap: miniMap,
             vibrateLevel: isImmediate ? 2 : 1,
             isUrgent: isImmediate || hitMilestone <= 150,
             now: now
@@ -140,7 +163,13 @@ final class WatchSyncCoordinator {
         return msg
     }
 
-    private func buildMessage(from progress: NavProgress, vibrateLevel: Int, isUrgent: Bool, now: Date) -> WatchAlertMessage {
+    private func buildMessage(
+        from progress: NavProgress,
+        miniMap: MiniMapSnapshot?,
+        vibrateLevel: Int,
+        isUrgent: Bool,
+        now: Date
+    ) -> WatchAlertMessage {
         let symbol = progress.displayManeuver.watchSymbol
         let distText = NavFormatters.distance(progress.distanceToNextTurnMeters)
         let etaText = NavFormatters.etaString(progress.eta)
@@ -157,6 +186,9 @@ final class WatchSyncCoordinator {
             body = formatText("\(road) • Còn \(totalText) (\(etaText))")
         }
 
+        let flatPts = miniMap.map { MiniMapProjector.flattenPoints($0.points) }
+        let turnArr = miniMap?.nextTurnPoint.map { [$0.x, $0.y] }
+
         let packet = NavPacket(
             t: "nav",
             st: progress.status.rawValue,
@@ -166,7 +198,9 @@ final class WatchSyncCoordinator {
             td: Int(progress.totalRemainingMeters.rounded()),
             eta: etaText,
             spd: Int(progress.speedKmh.rounded()),
-            vib: vibrateLevel
+            vib: vibrateLevel,
+            pts: flatPts,
+            tn: turnArr
         )
 
         return WatchAlertMessage(

@@ -59,11 +59,19 @@ enum VehicleProfile: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
+    var tomtomTravelMode: String {
+        switch self {
+        case .motorcycle: return "motorcycle"
+        case .car: return "car"
+        case .walk: return "pedestrian"
+        }
+    }
+
     var defaultSimulationSpeedMps: Double {
         switch self {
         case .motorcycle: return 11.0 // ~40 km/h
         case .car: return 13.9        // ~50 km/h
-        case .walk: return 2.5        // ~9 km/h (fast sim)
+        case .walk: return 2.5        // ~9 km/h
         }
     }
 }
@@ -137,6 +145,24 @@ enum ManeuverType: Int, Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Traffic Level
+
+enum TrafficLevel: String, Codable, Equatable, Sendable {
+    case smooth
+    case moderate
+    case heavy
+    case unknown
+
+    var label: String {
+        switch self {
+        case .smooth: return "Thông thoáng"
+        case .moderate: return "Đông vừa"
+        case .heavy: return "Có kẹt xe"
+        case .unknown: return "Không rõ mật độ"
+        }
+    }
+}
+
 // MARK: - Search Result
 
 struct SearchPlace: Identifiable, Equatable, Codable, Sendable {
@@ -168,15 +194,97 @@ struct RouteStep: Identifiable, Equatable, Sendable {
     let maneuverCoordinate: Coordinate
 }
 
-struct NavRoute: Equatable, Sendable {
+struct NavRoute: Identifiable, Equatable, Sendable {
+    let id: String
     let providerName: String
+    let routeLabel: String
     let vehicle: VehicleProfile
     let coordinates: [Coordinate]
     let steps: [RouteStep]
     let totalDistanceMeters: Double
     let totalDurationSeconds: Double
+    let trafficDelaySeconds: Double?
+    let trafficLevel: TrafficLevel
+    let hasLiveTraffic: Bool
+    let isRecommended: Bool
     let destinationName: String
     let destinationCoordinate: Coordinate
+
+    init(
+        id: String = UUID().uuidString,
+        providerName: String,
+        routeLabel: String = "",
+        vehicle: VehicleProfile,
+        coordinates: [Coordinate],
+        steps: [RouteStep],
+        totalDistanceMeters: Double,
+        totalDurationSeconds: Double,
+        trafficDelaySeconds: Double? = nil,
+        trafficLevel: TrafficLevel = .unknown,
+        hasLiveTraffic: Bool = false,
+        isRecommended: Bool = false,
+        destinationName: String,
+        destinationCoordinate: Coordinate
+    ) {
+        self.id = id
+        self.providerName = providerName
+        self.routeLabel = routeLabel
+        self.vehicle = vehicle
+        self.coordinates = coordinates
+        self.steps = steps
+        self.totalDistanceMeters = totalDistanceMeters
+        self.totalDurationSeconds = totalDurationSeconds
+        self.trafficDelaySeconds = trafficDelaySeconds
+        self.trafficLevel = trafficLevel
+        self.hasLiveTraffic = hasLiveTraffic
+        self.isRecommended = isRecommended
+        self.destinationName = destinationName
+        self.destinationCoordinate = destinationCoordinate
+    }
+
+    var averageSpeedKmh: Double {
+        guard totalDurationSeconds > 1 else { return 0 }
+        return (totalDistanceMeters / totalDurationSeconds) * 3.6
+    }
+
+    func withRecommendation(_ recommended: Bool) -> NavRoute {
+        NavRoute(
+            id: id,
+            providerName: providerName,
+            routeLabel: routeLabel,
+            vehicle: vehicle,
+            coordinates: coordinates,
+            steps: steps,
+            totalDistanceMeters: totalDistanceMeters,
+            totalDurationSeconds: totalDurationSeconds,
+            trafficDelaySeconds: trafficDelaySeconds,
+            trafficLevel: trafficLevel,
+            hasLiveTraffic: hasLiveTraffic,
+            isRecommended: recommended,
+            destinationName: destinationName,
+            destinationCoordinate: destinationCoordinate
+        )
+    }
+}
+
+// MARK: - Mini-Map Snapshot (Heading-Up 240x240 Canvas Space for Watch GT 4 & iPhone Preview)
+
+struct MiniMapPoint: Codable, Equatable, Sendable {
+    let x: Int
+    let y: Int
+}
+
+struct MiniMapSnapshot: Codable, Equatable, Sendable {
+    /// Canvas dimension (square 240x240px fits cleanly inside GT 4's 466x466 circular screen without OOM).
+    let size: Int
+    /// User's fixed anchor point in canvas coordinates (heading always points UP).
+    let userPoint: MiniMapPoint
+    /// Simplified upcoming route polyline in heading-up canvas coordinates (<= 22 points).
+    let points: [MiniMapPoint]
+    /// Next turn location projected onto the mini-map canvas (if visible within range).
+    let nextTurnPoint: MiniMapPoint?
+    /// Map radius in meters represented by half the canvas.
+    let rangeMeters: Int
 }
 
 // MARK: - Navigation State & Progress
@@ -206,7 +314,7 @@ struct NavProgress: Equatable, Sendable {
     let isOffRoute: Bool
 }
 
-// MARK: - Compact Watch Payload (Phase 1 & Phase 2 BLE-ready)
+// MARK: - Compact Watch Payload (Phase 1 ANCS & Phase 2 BLE P2P < 1 KB)
 
 struct NavPacket: Codable, Equatable, Sendable {
     let t: String       // "nav" | "stop" | "ping"
@@ -218,6 +326,36 @@ struct NavPacket: Codable, Equatable, Sendable {
     let eta: String     // "HH:mm"
     let spd: Int        // speed km/h
     let vib: Int        // 0 = none, 1 = prepare, 2 = turn now
+    /// Compact flat [x0, y0, x1, y1, ...] vector mini-map points in 0..240 canvas space for Watch GT 4 <canvas>
+    let pts: [Int]?
+    /// Next turn [x, y] on the mini-map canvas
+    let tn: [Int]?
+
+    init(
+        t: String,
+        st: Int,
+        ic: Int,
+        d: Int,
+        rd: String,
+        td: Int,
+        eta: String,
+        spd: Int,
+        vib: Int,
+        pts: [Int]? = nil,
+        tn: [Int]? = nil
+    ) {
+        self.t = t
+        self.st = st
+        self.ic = ic
+        self.d = d
+        self.rd = rd
+        self.td = td
+        self.eta = eta
+        self.spd = spd
+        self.vib = vib
+        self.pts = pts
+        self.tn = tn
+    }
 
     static func stop() -> NavPacket {
         NavPacket(t: "stop", st: NavStatus.idle.rawValue, ic: 0, d: 0, rd: "", td: 0, eta: "--:--", spd: 0, vib: 0)
@@ -227,15 +365,19 @@ struct NavPacket: Codable, Equatable, Sendable {
 // MARK: - Routing Engine Preference
 
 enum RoutingEnginePreference: String, CaseIterable, Identifiable, Codable {
+    case smartTraffic = "smartTraffic"
     case valhalla = "valhalla"
     case apple = "apple"
+    case tomtom = "tomtom"
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
-        case .valhalla: return "Valhalla OSM (Xe máy/Ô tô - Free)"
-        case .apple: return "Apple Maps (Dự phòng - Free)"
+        case .smartTraffic: return "Thông minh né kẹt xe (Khuyên dùng)"
+        case .valhalla: return "Valhalla OSM (Xe máy/Hẻm - Free)"
+        case .apple: return "Apple Maps (Kẹt xe trực tiếp - Free)"
+        case .tomtom: return "TomTom Traffic (Cần API key Free)"
         }
     }
 }

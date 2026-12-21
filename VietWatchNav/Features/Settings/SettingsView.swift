@@ -6,10 +6,36 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Chọn đường thông minh & Kẹt xe") {
+                    Picker("Chế độ tìm đường", selection: $viewModel.routingEngine) {
+                        ForEach(RoutingEnginePreference.allCases) { engine in
+                            Text(engine.displayName).tag(engine)
+                        }
+                    }
+
+                    Toggle("Hiển thị kẹt xe trực tiếp trên bản đồ", isOn: $viewModel.showLiveTraffic)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("TomTom API Key (tùy chọn, miễn phí 20.000 lượt/tháng)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.secondary)
+                        TextField("Dán TomTom API key nếu muốn kẹt xe riêng cho xe máy", text: $viewModel.tomtomApiKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.footnote.monospaced())
+                        Text("Không cần nhập key vẫn dùng tốt Apple Traffic + Valhalla miễn phí 100%. Nếu muốn biết kẹt chính xác từng phút cho xe máy, đăng ký key miễn phí (không cần thẻ) tại developer.tomtom.com.")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 4)
+
+                    Toggle("Đọc chỉ đường tiếng Việt", isOn: $viewModel.voiceEnabled)
+                }
+
                 Section("Đồng bộ Huawei Watch GT 4") {
                     Toggle("Gửi mũi tên sang đồng hồ", isOn: $viewModel.watchSyncEnabled)
                     Toggle("Bỏ dấu tiếng Việt trên đồng hồ", isOn: $viewModel.stripDiacritics)
-                    Toggle("Hiện khung xem trước GT 4", isOn: $viewModel.showWatchPreview)
+                    Toggle("Hiện khung GT 4 Mini-Map trên iPhone", isOn: $viewModel.showWatchPreview)
 
                     Button {
                         viewModel.requestNotificationPermissionAndTest()
@@ -25,7 +51,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Kênh truyền hiện tại")
                         Spacer()
-                        Text("ANCS (Giai đoạn 1)")
+                        Text("ANCS (Sẵn sàng BLE GĐ 2)")
                             .foregroundColor(.secondary)
                     }
                     HStack {
@@ -34,16 +60,6 @@ struct SettingsView: View {
                         Text(viewModel.notificationsAuthorized ? "Đã bật" : "Chưa bật")
                             .foregroundColor(viewModel.notificationsAuthorized ? .green : .orange)
                     }
-                }
-
-                Section("Định tuyến & Giọng nói") {
-                    Picker("Nguồn tìm đường", selection: $viewModel.routingEngine) {
-                        ForEach(RoutingEnginePreference.allCases) { engine in
-                            Text(engine.displayName).tag(engine)
-                        }
-                    }
-
-                    Toggle("Đọc chỉ đường tiếng Việt", isOn: $viewModel.voiceEnabled)
                 }
 
                 Section("Hướng dẫn bật nhận trên GT 4 (3 bước)") {
@@ -59,10 +75,10 @@ struct SettingsView: View {
                     HStack {
                         Text("Ứng dụng")
                         Spacer()
-                        Text("VietWatchNav v1.0 (Free)")
+                        Text("VietWatchNav v1.1 (Free)")
                             .foregroundColor(.secondary)
                     }
-                    Text("Giai đoạn 1 dùng Valhalla OSM (miễn phí, hỗ trợ xe máy) + Apple Maps dự phòng, đồng bộ mũi tên & mốc khoảng cách (500m, 250m, 120m, 50m, 20m) qua Huawei Health.")
+                    Text("Hỗ trợ chọn đường thông minh né kẹt xe (Apple Live Traffic + Valhalla Xe máy + TomTom tùy chọn), tự rà soát tuyến nhanh hơn mỗi 3 phút, và gói dữ liệu Mini-Map Vector cho Watch GT 4.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }

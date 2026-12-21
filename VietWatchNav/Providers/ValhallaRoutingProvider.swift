@@ -1,9 +1,10 @@
 import Foundation
 
 /// 100% free, zero-API-key routing via public FOSSGIS Valhalla (OpenStreetMap).
-/// Supports native `motorcycle`, `auto`, and `pedestrian` routing with Vietnamese (`vi-VN`) instructions.
+/// Supports native `motorcycle`, `auto`, and `pedestrian` routing with Vietnamese (`vi-VN`) instructions + alternates.
 final class ValhallaRoutingProvider: RoutingProvider {
     let name = "Valhalla OSM"
+    let supportsLiveTraffic = false
     private let endpoint = URL(string: "https://valhalla1.openstreetmap.de/route")!
     private let session: URLSession
 
@@ -11,18 +12,19 @@ final class ValhallaRoutingProvider: RoutingProvider {
         self.session = session
     }
 
-    func calculateRoute(
+    func calculateRoutes(
         from origin: Coordinate,
         to destination: Coordinate,
         destinationName: String,
         vehicle: VehicleProfile
-    ) async throws -> NavRoute {
+    ) async throws -> [NavRoute] {
         let payload = ValhallaRequest(
             locations: [
                 .init(lat: origin.lat, lon: origin.lon),
                 .init(lat: destination.lat, lon: destination.lon)
             ],
             costing: vehicle.valhallaCosting,
+            alternates: 2,
             directions_options: .init(units: "kilometers", language: "vi-VN")
         )
 
@@ -30,7 +32,7 @@ final class ValhallaRoutingProvider: RoutingProvider {
         request.httpMethod = "POST"
         request.timeoutInterval = 12.0
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("VietWatchNav/1.0 (iOS personal navigation)", forHTTPHeaderField: "User-Agent")
+        request.setValue("VietWatchNav/1.1 (iOS personal navigation)", forHTTPHeaderField: "User-Agent")
         request.httpBody = try JSONEncoder().encode(payload)
 
         let (data, response) = try await session.data(for: request)
@@ -46,14 +48,31 @@ final class ValhallaRoutingProvider: RoutingProvider {
         }
 
         let decoded = try JSONDecoder().decode(ValhallaResponse.self, from: data)
-        guard let leg = decoded.trip.legs.first else {
-            throw RoutingError.noRouteFound
+        var trips: [ValhallaResponse.Trip] = [decoded.trip]
+        if let alts = decoded.alternates {
+            trips.append(contentsOf: alts.map(\.trip))
         }
 
-        let coords = PolylineDecoder.decode(leg.shape, precision: 6)
-        guard coords.count >= 2 else {
+        let routes: [NavRoute] = trips.enumerated().compactMap { idx, trip in
+            convertTrip(trip, index: idx, destination: destination, destinationName: destinationName, vehicle: vehicle)
+        }
+
+        guard !routes.isEmpty else {
             throw RoutingError.noRouteFound
         }
+        return routes
+    }
+
+    private func convertTrip(
+        _ trip: ValhallaResponse.Trip,
+        index: Int,
+        destination: Coordinate,
+        destinationName: String,
+        vehicle: VehicleProfile
+    ) -> NavRoute? {
+        guard let leg = trip.legs.first else { return nil }
+        let coords = PolylineDecoder.decode(leg.shape, precision: 6)
+        guard coords.count >= 2 else { return nil }
 
         let steps: [RouteStep] = leg.maneuvers.enumerated().map { idx, m in
             let safeStart = min(max(0, m.begin_shape_index), coords.count - 1)
@@ -76,13 +95,23 @@ final class ValhallaRoutingProvider: RoutingProvider {
             )
         }
 
+        let mainRoad = steps
+            .filter { !$0.streetName.isEmpty }
+            .max(by: { $0.distanceMeters < $1.distanceMeters })?.streetName ?? ""
+        let label = mainRoad.isEmpty ? "Đường xe máy \(index + 1)" : "Qua \(mainRoad)"
+
         return NavRoute(
+            id: "valhalla_\(index)_\(Int(leg.summary.length * 1000))_\(Int(leg.summary.time))",
             providerName: name,
+            routeLabel: label,
             vehicle: vehicle,
             coordinates: coords,
             steps: steps,
             totalDistanceMeters: leg.summary.length * 1000.0,
             totalDurationSeconds: leg.summary.time,
+            trafficDelaySeconds: nil,
+            trafficLevel: .unknown,
+            hasLiveTraffic: false,
             destinationName: destinationName,
             destinationCoordinate: destination
         )
@@ -90,7 +119,6 @@ final class ValhallaRoutingProvider: RoutingProvider {
 
     private func cleanStreetName(_ names: [String]?) -> String {
         guard let names, let first = names.first, !first.isEmpty else { return "" }
-        // Valhalla often returns ["Lê Thánh Tôn", "Đường Lê Thánh Tôn"] — pick the cleanest short one
         return first
     }
 
@@ -126,6 +154,7 @@ private struct ValhallaRequest: Encodable {
     }
     let locations: [Location]
     let costing: String
+    let alternates: Int
     let directions_options: DirectionsOptions
 }
 
@@ -134,6 +163,9 @@ private struct ValhallaErrorResponse: Decodable {
 }
 
 private struct ValhallaResponse: Decodable {
+    struct AlternateWrapper: Decodable {
+        let trip: Trip
+    }
     struct Trip: Decodable {
         struct Leg: Decodable {
             struct Summary: Decodable {
@@ -158,4 +190,5 @@ private struct ValhallaResponse: Decodable {
         let legs: [Leg]
     }
     let trip: Trip
+    let alternates: [AlternateWrapper]?
 }

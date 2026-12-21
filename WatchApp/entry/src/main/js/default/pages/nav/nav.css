@@ -1,0 +1,64 @@
+.root {
+    width: 466px;
+    height: 466px;
+    background-color: #000000;
+}
+
+.map-wrap {
+    width: 466px;
+    height: 466px;
+    justify-content: center;
+    align-items: center;
+}
+
+.minimap {
+    width: 240px;
+    height: 240px;
+    background-color: #05090f;
+}
+
+.top-hud {
+    top: 26px;
+    left: 63px;
+    width: 340px;
+    height: 92px;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+}
+
+.arrow {
+    font-size: 46px;
+    color: #ffffff;
+    margin-right: 12px;
+}
+
+.dist {
+    font-size: 42px;
+    color: #34d399;
+}
+
+.bottom-hud {
+    top: 356px;
+    left: 53px;
+    width: 360px;
+    height: 86px;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+}
+
+.road {
+    font-size: 26px;
+    color: #ffffff;
+    text-align: center;
+    max-lines: 1;
+    text-overflow: ellipsis;
+}
+
+.meta {
+    margin-top: 4px;
+    font-size: 22px;
+    color: #94a3b8;
+    text-align: center;
+}

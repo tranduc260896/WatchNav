@@ -22,7 +22,7 @@ final class NavigationViewModel: ObservableObject {
             }
         }
     }
-    @Published var routingEngine: RoutingEnginePreference = .valhalla {
+    @Published var routingEngine: RoutingEnginePreference = .smartTraffic {
         didSet {
             UserDefaults.standard.set(routingEngine.rawValue, forKey: Keys.routingEngine)
             if screenMode == .routePreview, let dest = selectedDestination {
@@ -37,8 +37,11 @@ final class NavigationViewModel: ObservableObject {
     @Published var isSearching: Bool = false
 
     @Published var selectedDestination: SearchPlace?
+    @Published var candidateRoutes: [NavRoute] = []
     @Published var activeRoute: NavRoute?
     @Published var progress: NavProgress?
+    @Published var miniMapSnapshot: MiniMapSnapshot?
+    @Published var fasterRouteSuggestion: SmartRouteSelector.FasterRouteSuggestion?
     @Published var isLoadingRoute: Bool = false
     @Published var errorMessage: String?
     @Published var statusBanner: String?
@@ -51,6 +54,12 @@ final class NavigationViewModel: ObservableObject {
     @Published var isSimulating: Bool = false
 
     // MARK: - Settings & Watch State
+    @Published var showLiveTraffic: Bool = true {
+        didSet { UserDefaults.standard.set(showLiveTraffic, forKey: Keys.showLiveTraffic) }
+    }
+    @Published var tomtomApiKey: String = "" {
+        didSet { UserDefaults.standard.set(tomtomApiKey, forKey: Keys.tomtomApiKey) }
+    }
     @Published var voiceEnabled: Bool = true {
         didSet {
             UserDefaults.standard.set(voiceEnabled, forKey: Keys.voiceEnabled)
@@ -84,6 +93,11 @@ final class NavigationViewModel: ObservableObject {
     private let searchProvider: SearchProvider = AppleSearchProvider()
     private let valhallaRouter: RoutingProvider = ValhallaRoutingProvider()
     private let appleRouter: RoutingProvider = AppleDirectionsProvider()
+    private lazy var tomtomRouter: RoutingProvider = {
+        TomTomRoutingProvider(apiKeyProvider: { [weak self] in
+            self?.tomtomApiKey ?? ""
+        })
+    }()
     private let ancsTransport = ANCSNotificationTransport()
     private let voiceService = VoiceGuidanceService()
     private lazy var watchCoordinator: WatchSyncCoordinator = {
@@ -92,16 +106,19 @@ final class NavigationViewModel: ObservableObject {
 
     private var engine: NavigationEngine?
     private var rerouteTask: Task<Void, Never>?
+    private var trafficCheckTask: Task<Void, Never>?
+    private var lastTrafficCheckDate: Date?
     private var searchTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
     private var lastSpokenStepIndex: Int?
 
-    // Default fallback coordinate: Ben Thanh Market, HCMC (used only if user runs demo without GPS)
     static let defaultOrigin = Coordinate(lat: 10.7725, lon: 106.6980)
 
     private enum Keys {
         static let vehicle = "vwn.vehicle"
         static let routingEngine = "vwn.routingEngine"
+        static let showLiveTraffic = "vwn.showLiveTraffic"
+        static let tomtomApiKey = "vwn.tomtomApiKey"
         static let voiceEnabled = "vwn.voiceEnabled"
         static let watchSyncEnabled = "vwn.watchSyncEnabled"
         static let stripDiacritics = "vwn.stripDiacritics"
@@ -126,6 +143,12 @@ final class NavigationViewModel: ObservableObject {
         }
         if let raw = ud.string(forKey: Keys.routingEngine), let r = RoutingEnginePreference(rawValue: raw) {
             routingEngine = r
+        }
+        if ud.object(forKey: Keys.showLiveTraffic) != nil {
+            showLiveTraffic = ud.bool(forKey: Keys.showLiveTraffic)
+        }
+        if let key = ud.string(forKey: Keys.tomtomApiKey) {
+            tomtomApiKey = key
         }
         if ud.object(forKey: Keys.voiceEnabled) != nil {
             voiceEnabled = ud.bool(forKey: Keys.voiceEnabled)
@@ -153,7 +176,7 @@ final class NavigationViewModel: ObservableObject {
                 self.userCoordinate = coord
                 if self.screenMode == .navigating && !self.isSimulating {
                     self.cameraHeading = course
-                    self.handleNavigationSample(coord: coord, speedMps: speed)
+                    self.handleNavigationSample(coord: coord, speedMps: speed, heading: course)
                 }
             }
         }
@@ -230,7 +253,7 @@ final class NavigationViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Routing
+    // MARK: - Smart Traffic-Aware Routing
 
     func calculateRoute(to destination: SearchPlace, customOrigin: Coordinate? = nil) async {
         let origin = customOrigin ?? userCoordinate ?? Self.defaultOrigin
@@ -242,13 +265,17 @@ final class NavigationViewModel: ObservableObject {
         }
 
         do {
-            let route = try await fetchRouteWithFallback(
+            let ranked = try await fetchSmartRoutes(
                 from: origin,
                 to: destination.coordinate,
                 destinationName: destination.title,
                 vehicle: vehicle
             )
-            activeRoute = route
+            guard let best = ranked.first else {
+                throw RoutingError.noRouteFound
+            }
+            candidateRoutes = ranked
+            activeRoute = best
             screenMode = .routePreview
             isLoadingRoute = false
             recenterTrigger += 1
@@ -258,48 +285,145 @@ final class NavigationViewModel: ObservableObject {
         }
     }
 
-    private func fetchRouteWithFallback(
+    func selectCandidateRoute(_ route: NavRoute) {
+        activeRoute = route
+        recenterTrigger += 1
+    }
+
+    private func fetchSmartRoutes(
         from origin: Coordinate,
         to destination: Coordinate,
         destinationName: String,
         vehicle: VehicleProfile
-    ) async throws -> NavRoute {
+    ) async throws -> [NavRoute] {
+        let hasTomTomKey = !tomtomApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
         switch routingEngine {
-        case .valhalla:
-            do {
-                return try await valhallaRouter.calculateRoute(
-                    from: origin,
-                    to: destination,
-                    destinationName: destinationName,
-                    vehicle: vehicle
-                )
-            } catch {
-                // Automatic fallback to Apple Maps so user is never stranded on the road
-                let fallback = try await appleRouter.calculateRoute(
-                    from: origin,
-                    to: destination,
-                    destinationName: destinationName,
-                    vehicle: vehicle
-                )
-                showTransientStatus("Valhalla bận — đã tự chuyển sang Apple Maps.")
-                return fallback
+        case .smartTraffic:
+            if hasTomTomKey {
+                do {
+                    let ttRoutes = try await tomtomRouter.calculateRoutes(
+                        from: origin,
+                        to: destination,
+                        destinationName: destinationName,
+                        vehicle: vehicle
+                    )
+                    return SmartRouteSelector.rank(ttRoutes)
+                } catch {
+                    showTransientStatus("TomTom bận — đang dùng Apple Traffic né kẹt.")
+                }
             }
-        case .apple:
-            return try await appleRouter.calculateRoute(
+
+            // Combine Apple Maps live traffic alternates + Valhalla motorcycle alternates in parallel
+            async let appleResult = fetchOptionalRoutes(
+                using: appleRouter,
                 from: origin,
                 to: destination,
                 destinationName: destinationName,
                 vehicle: vehicle
             )
+            async let valhallaResult: [NavRoute] = fetchValhallaIfMotorcycle(
+                from: origin,
+                to: destination,
+                destinationName: destinationName,
+                vehicle: vehicle
+            )
+
+            let combined = await appleResult + valhallaResult
+            if !combined.isEmpty {
+                return SmartRouteSelector.rank(combined)
+            }
+            throw RoutingError.noRouteFound
+
+        case .apple:
+            let routes = try await appleRouter.calculateRoutes(
+                from: origin,
+                to: destination,
+                destinationName: destinationName,
+                vehicle: vehicle
+            )
+            return SmartRouteSelector.rank(routes)
+
+        case .valhalla:
+            do {
+                let routes = try await valhallaRouter.calculateRoutes(
+                    from: origin,
+                    to: destination,
+                    destinationName: destinationName,
+                    vehicle: vehicle
+                )
+                return SmartRouteSelector.rank(routes)
+            } catch {
+                let fallback = try await appleRouter.calculateRoutes(
+                    from: origin,
+                    to: destination,
+                    destinationName: destinationName,
+                    vehicle: vehicle
+                )
+                showTransientStatus("Valhalla bận — đã tự chuyển sang Apple Traffic.")
+                return SmartRouteSelector.rank(fallback)
+            }
+
+        case .tomtom:
+            do {
+                let routes = try await tomtomRouter.calculateRoutes(
+                    from: origin,
+                    to: destination,
+                    destinationName: destinationName,
+                    vehicle: vehicle
+                )
+                return SmartRouteSelector.rank(routes)
+            } catch {
+                let fallback = try await appleRouter.calculateRoutes(
+                    from: origin,
+                    to: destination,
+                    destinationName: destinationName,
+                    vehicle: vehicle
+                )
+                showTransientStatus("TomTom lỗi hoặc chưa có key — dùng Apple Traffic.")
+                return SmartRouteSelector.rank(fallback)
+            }
         }
     }
 
     func clearRoute() {
         stopNavigation()
         selectedDestination = nil
+        candidateRoutes = []
         activeRoute = nil
         screenMode = .idle
         recenterTrigger += 1
+    }
+
+    private func fetchOptionalRoutes(
+        using provider: RoutingProvider,
+        from origin: Coordinate,
+        to destination: Coordinate,
+        destinationName: String,
+        vehicle: VehicleProfile
+    ) async -> [NavRoute] {
+        (try? await provider.calculateRoutes(
+            from: origin,
+            to: destination,
+            destinationName: destinationName,
+            vehicle: vehicle
+        )) ?? []
+    }
+
+    private func fetchValhallaIfMotorcycle(
+        from origin: Coordinate,
+        to destination: Coordinate,
+        destinationName: String,
+        vehicle: VehicleProfile
+    ) async -> [NavRoute] {
+        guard vehicle == .motorcycle else { return [] }
+        return await fetchOptionalRoutes(
+            using: valhallaRouter,
+            from: origin,
+            to: destination,
+            destinationName: destinationName,
+            vehicle: vehicle
+        )
     }
 
     // MARK: - Navigation Lifecycle
@@ -315,6 +439,8 @@ final class NavigationViewModel: ObservableObject {
 
         isSimulating = simulated
         simulatedCoordinate = nil
+        fasterRouteSuggestion = nil
+        lastTrafficCheckDate = Date()
         screenMode = .navigating
         isFollowingUser = true
         lastSpokenStepIndex = nil
@@ -332,7 +458,7 @@ final class NavigationViewModel: ObservableObject {
                     guard let self, self.screenMode == .navigating else { return }
                     self.simulatedCoordinate = coord
                     self.cameraHeading = bearing
-                    self.handleNavigationSample(coord: coord, speedMps: speed)
+                    self.handleNavigationSample(coord: coord, speedMps: speed, heading: bearing)
                 }
             }
         } else {
@@ -340,7 +466,7 @@ final class NavigationViewModel: ObservableObject {
             locationService.setBackgroundNavigation(true)
             locationService.startUpdating()
             if let current = userCoordinate {
-                handleNavigationSample(coord: current, speedMps: locationService.speedMps)
+                handleNavigationSample(coord: current, speedMps: locationService.speedMps, heading: cameraHeading)
             }
         }
     }
@@ -349,8 +475,12 @@ final class NavigationViewModel: ObservableObject {
         simulator.stop()
         rerouteTask?.cancel()
         rerouteTask = nil
+        trafficCheckTask?.cancel()
+        trafficCheckTask = nil
         engine = nil
         progress = nil
+        miniMapSnapshot = nil
+        fasterRouteSuggestion = nil
         isSimulating = false
         simulatedCoordinate = nil
         lastSpokenStepIndex = nil
@@ -368,6 +498,22 @@ final class NavigationViewModel: ObservableObject {
         recenterTrigger += 1
     }
 
+    func acceptFasterRouteSuggestion() {
+        guard let suggestion = fasterRouteSuggestion else { return }
+        fasterRouteSuggestion = nil
+        activeRoute = suggestion.route
+        candidateRoutes = [suggestion.route]
+        engine?.updateRoute(suggestion.route)
+        watchCoordinator.reset()
+        lastSpokenStepIndex = nil
+        showTransientStatus("Đã chuyển sang tuyến đỡ kẹt hơn!")
+        recenterTrigger += 1
+    }
+
+    func dismissFasterRouteSuggestion() {
+        fasterRouteSuggestion = nil
+    }
+
     func recenter() {
         isFollowingUser = true
         recenterTrigger += 1
@@ -375,16 +521,28 @@ final class NavigationViewModel: ObservableObject {
 
     // MARK: - Core Sample Handling
 
-    private func handleNavigationSample(coord: Coordinate, speedMps: Double) {
-        guard let engine else { return }
+    private func handleNavigationSample(coord: Coordinate, speedMps: Double, heading: Double) {
+        guard let engine, let route = activeRoute else { return }
         let (newProgress, shouldReroute) = engine.processLocation(coord, speedMps: speedMps)
         progress = newProgress
 
-        let sentMsg = watchCoordinator.evaluate(newProgress)
+        // Build heading-up vector mini-map snapshot for Watch GT 4 & iPhone Watch Preview
+        let nextTurnCoord: Coordinate? = {
+            guard newProgress.displayStepIndex < route.steps.count else { return nil }
+            return route.steps[newProgress.displayStepIndex].maneuverCoordinate
+        }()
+        let miniMap = MiniMapProjector.buildSnapshot(
+            route: route,
+            userCoordinate: newProgress.snappedCoordinate,
+            headingDegrees: heading,
+            nextTurnCoordinate: nextTurnCoord
+        )
+        miniMapSnapshot = miniMap
 
-        // Voice guidance
+        let sentMsg = watchCoordinator.evaluate(newProgress, miniMap: miniMap)
+
         if newProgress.status == .arrived {
-            voiceService.speak("Bạn đã đến \(activeRoute?.destinationName ?? "điểm đích").")
+            voiceService.speak("Bạn đã đến \(route.destinationName).")
             screenMode = .arrived
             simulator.stop()
             locationService.setBackgroundNavigation(false)
@@ -409,6 +567,8 @@ final class NavigationViewModel: ObservableObject {
 
         if shouldReroute && !isSimulating {
             triggerReroute(from: coord)
+        } else if !isSimulating {
+            maybeCheckFasterRoute(from: coord, remainingSeconds: newProgress.totalRemainingSeconds)
         }
     }
 
@@ -419,19 +579,63 @@ final class NavigationViewModel: ObservableObject {
         rerouteTask = Task {
             defer { self.rerouteTask = nil }
             do {
-                let newRoute = try await fetchRouteWithFallback(
+                let ranked = try await fetchSmartRoutes(
+                    from: origin,
+                    to: route.destinationCoordinate,
+                    destinationName: route.destinationName,
+                    vehicle: route.vehicle
+                )
+                guard let newRoute = ranked.first, !Task.isCancelled, self.screenMode == .navigating else { return }
+                self.activeRoute = newRoute
+                self.candidateRoutes = ranked
+                self.engine?.updateRoute(newRoute)
+                self.watchCoordinator.reset()
+                self.recenterTrigger += 1
+            } catch {
+                // Retry on next cooldown if network is briefly unavailable
+            }
+        }
+    }
+
+    /// Periodically checks live traffic every 3 minutes to suggest a faster route if congestion develops ahead.
+    private func maybeCheckFasterRoute(from origin: Coordinate, remainingSeconds: Double) {
+        guard trafficCheckTask == nil,
+              fasterRouteSuggestion == nil,
+              remainingSeconds > 240,
+              routingEngine != .valhalla,
+              let route = activeRoute else { return }
+
+        let now = Date()
+        if let last = lastTrafficCheckDate, now.timeIntervalSince(last) < 180 {
+            return
+        }
+        lastTrafficCheckDate = now
+
+        trafficCheckTask = Task {
+            defer { self.trafficCheckTask = nil }
+            do {
+                let candidates = try await fetchSmartRoutes(
                     from: origin,
                     to: route.destinationCoordinate,
                     destinationName: route.destinationName,
                     vehicle: route.vehicle
                 )
                 guard !Task.isCancelled, self.screenMode == .navigating else { return }
-                self.activeRoute = newRoute
-                self.engine?.updateRoute(newRoute)
-                self.watchCoordinator.reset()
-                self.recenterTrigger += 1
+                let liveOnly = candidates.filter(\.hasLiveTraffic)
+                if let better = SmartRouteSelector.findBetterAlternative(
+                    currentRemainingSeconds: remainingSeconds,
+                    candidates: liveOnly,
+                    minimumSavingsSeconds: 180
+                ) {
+                    self.fasterRouteSuggestion = better
+                    let mins = max(1, Int((better.savedSeconds / 60.0).rounded()))
+                    self.watchCoordinator.sendFasterRouteAlert(savedMinutes: mins, routeLabel: better.route.routeLabel)
+                    if self.voiceEnabled {
+                        self.voiceService.speak("Phát hiện tuyến đường đỡ kẹt hơn, nhanh hơn khoảng \(mins) phút.")
+                    }
+                }
             } catch {
-                // Keep trying on next cooldown if network is briefly unavailable
+                // Silent failure — keep current route
             }
         }
     }

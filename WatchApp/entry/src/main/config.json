@@ -1,0 +1,46 @@
+{
+  "app": {
+    "bundleName": "com.vietwatchnav.watch",
+    "vendor": "vietwatchnav",
+    "version": {
+      "code": 1000001,
+      "name": "1.1.0"
+    },
+    "apiVersion": {
+      "compatible": 6,
+      "target": 6
+    }
+  },
+  "deviceConfig": {},
+  "module": {
+    "deviceType": [
+      "liteWearable"
+    ],
+    "distro": {
+      "deliveryWithInstall": true,
+      "moduleName": "entry",
+      "moduleType": "entry"
+    },
+    "abilities": [
+      {
+        "name": "default",
+        "icon": "$media:icon",
+        "label": "VietWatchNav",
+        "type": "page"
+      }
+    ],
+    "js": [
+      {
+        "pages": [
+          "pages/index/index",
+          "pages/nav/nav"
+        ],
+        "name": "default",
+        "window": {
+          "designWidth": 466,
+          "autoDesignWidth": false
+        }
+      }
+    ]
+  }
+}
