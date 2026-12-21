@@ -44,19 +44,26 @@ export default {
     onInit: function () {
         keepScreenOn(true);
         var self = this;
-        bridge.start('com.vietwatchnav.app', '', function (pkt) {
+        bridge.listen(function (pkt) {
             self.handlePacket(pkt);
+        });
+        bridge.start(function (problem) {
+            if (problem) {
+                self.roadText = 'BLE: ' + problem;
+                return;
+            }
+            self.roadText = 'Cho chi duong tu iPhone...';
+            bridge.send({ t: 'ping' }, function () {});
         });
     },
 
     onReady: function () {
-        // Draw initial standby user chevron
         this.drawMiniMap(null, null);
     },
 
     onDestroy: function () {
         keepScreenOn(false);
-        bridge.stop();
+        bridge.listen(null);
     },
 
     handlePacket: function (pkt) {
@@ -69,6 +76,10 @@ export default {
             this.roadText = 'Cho chuyen di moi';
             this.etaText = '--:--';
             this.swapAndDraw(null, null);
+            return;
+        }
+        if (pkt.t === 'pong') {
+            this.roadText = 'Da ket noi iPhone!';
             return;
         }
         if (pkt.t !== 'nav') {
@@ -106,7 +117,14 @@ export default {
             return;
         }
 
-        // 1. Draw route vector polyline (flat [x0, y0, x1, y1, ...])
+        // 1. Subtle radar range circle
+        ctx.beginPath();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#1e293b';
+        ctx.arc(120, 176, 78, 0, 6.2832);
+        ctx.stroke();
+
+        // 2. Route vector polyline (flat [x0, y0, x1, y1, ...])
         if (pts && pts.length >= 4) {
             ctx.beginPath();
             ctx.lineWidth = 8;
@@ -118,7 +136,7 @@ export default {
             ctx.stroke();
         }
 
-        // 2. Draw next turn marker (amber dot)
+        // 3. Next turn marker (amber dot)
         if (tn && tn.length >= 2) {
             ctx.beginPath();
             ctx.fillStyle = '#facc15';
@@ -126,7 +144,7 @@ export default {
             ctx.fill();
         }
 
-        // 3. Draw user heading-up arrow at (120, 176)
+        // 4. User heading-up arrow at (120, 176)
         ctx.beginPath();
         ctx.fillStyle = '#ffffff';
         ctx.moveTo(120, 162);

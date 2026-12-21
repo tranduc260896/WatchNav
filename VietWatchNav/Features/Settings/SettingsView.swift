@@ -51,8 +51,8 @@ struct SettingsView: View {
                     HStack {
                         Text("Kênh truyền hiện tại")
                         Spacer()
-                        Text("ANCS (Sẵn sàng BLE GĐ 2)")
-                            .foregroundColor(.secondary)
+                        Text(viewModel.bleWatchStatusText ?? "ANCS (Bản độc lập)")
+                            .foregroundColor(viewModel.bleWatchConnected ? .green : .secondary)
                     }
                     HStack {
                         Text("Quyền thông báo iOS")

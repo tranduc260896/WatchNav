@@ -19,7 +19,7 @@ private struct MainRootView: View {
     @StateObject private var viewModel = NavigationViewModel()
 
     var body: some View {
-        ContentView(viewModel: viewModel)
+        VietWatchNavHomeView(viewModel: viewModel)
             .preferredColorScheme(.dark)
     }
 }

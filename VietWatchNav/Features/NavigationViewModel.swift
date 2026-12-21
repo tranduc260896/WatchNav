@@ -83,6 +83,15 @@ final class NavigationViewModel: ObservableObject {
     @Published var watchSentCount: Int = 0
     @Published var lastWatchMessage: WatchAlertMessage?
 
+    // MARK: - Live BLE Mini-Map Hook (plugged in by HuaSideloadPlugin on GT 4 BLE builds)
+    var onLiveBLEPacket: ((NavPacket) -> Void)?
+    var onLiveBLEStop: (() -> Void)?
+    @Published var bleWatchConnected: Bool = false
+    @Published var bleWatchStatusText: String?
+    private var lastBLEStreamDate: Date?
+    private var lastBLEStepIndex: Int?
+    private(set) var lastNavPacket: NavPacket?
+
     // MARK: - Sheets
     @Published var isSearchSheetPresented: Bool = false
     @Published var isSettingsSheetPresented: Bool = false
@@ -487,6 +496,10 @@ final class NavigationViewModel: ObservableObject {
 
         locationService.setBackgroundNavigation(false)
         watchCoordinator.stopSession()
+        onLiveBLEStop?()
+        lastBLEStreamDate = nil
+        lastBLEStepIndex = nil
+        lastNavPacket = nil
         voiceService.deactivateAudioSession()
         UIApplication.shared.isIdleTimerDisabled = false
 
@@ -540,6 +553,7 @@ final class NavigationViewModel: ObservableObject {
         miniMapSnapshot = miniMap
 
         let sentMsg = watchCoordinator.evaluate(newProgress, miniMap: miniMap)
+        streamLiveBLEPacket(progress: newProgress, miniMap: miniMap, force: sentMsg != nil)
 
         if newProgress.status == .arrived {
             voiceService.speak("Bạn đã đến \(route.destinationName).")
@@ -668,6 +682,36 @@ final class NavigationViewModel: ObservableObject {
                 startNavigation(simulated: true)
             }
         }
+    }
+
+    private func streamLiveBLEPacket(progress: NavProgress, miniMap: MiniMapSnapshot, force: Bool) {
+        let roadRaw = NavFormatters.truncate(progress.displayStreet, maxLength: 32)
+        let road = stripDiacritics ? NavFormatters.stripDiacritics(roadRaw) : roadRaw
+        let vib = progress.status == .arrived ? 2 : (force ? (progress.distanceToNextTurnMeters <= 60 ? 2 : 1) : 0)
+        let packet = NavPacket(
+            t: "nav",
+            st: progress.status.rawValue,
+            ic: progress.displayManeuver.rawValue,
+            d: Int(progress.distanceToNextTurnMeters.rounded()),
+            rd: road,
+            td: Int(progress.totalRemainingMeters.rounded()),
+            eta: NavFormatters.etaString(progress.eta),
+            spd: Int(progress.speedKmh.rounded()),
+            vib: vib,
+            pts: MiniMapProjector.flattenPoints(miniMap.points),
+            tn: miniMap.nextTurnPoint.map { [$0.x, $0.y] }
+        )
+        lastNavPacket = packet
+
+        guard let onLiveBLEPacket else { return }
+        let now = Date()
+        let stepChanged = (lastBLEStepIndex != progress.displayStepIndex)
+        let dueByTimer = lastBLEStreamDate.map { now.timeIntervalSince($0) >= 1.5 } ?? true
+        guard force || stepChanged || dueByTimer else { return }
+
+        lastBLEStreamDate = now
+        lastBLEStepIndex = progress.displayStepIndex
+        onLiveBLEPacket(packet)
     }
 
     private func showTransientStatus(_ message: String) {

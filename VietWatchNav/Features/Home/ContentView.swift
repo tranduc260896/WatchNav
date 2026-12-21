@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct ContentView: View {
+struct VietWatchNavHomeView: View {
     @ObservedObject var viewModel: NavigationViewModel
 
     var body: some View {
