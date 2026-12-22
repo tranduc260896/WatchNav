@@ -1,6 +1,6 @@
-# VietWatchNav (iOS → Huawei Watch GT 4)
+# 96Deg Nav (iOS → Huawei Watch GT 4)
 
-Ứng dụng dẫn đường **100% miễn phí** cho **iPhone**, đồng bộ mũi tên chỉ đường, khoảng cách, tên đường và giờ đến (ETA) sang đồng hồ **Huawei Watch GT 4** — **không cần máy Mac** để build và **không cần tài khoản Apple Developer trả phí**.
+Ứng dụng dẫn đường **100% miễn phí** cho **iPhone**, hỗ trợ chọn đường thông minh né kẹt xe và đồng bộ mũi tên chỉ đường, khoảng cách, tên đường, giờ đến (ETA) sang đồng hồ **Huawei Watch GT 4** qua Huawei Health — **không cần máy Mac** để build và **không cần tài khoản Apple Developer trả phí**.
 
 ## Tính năng (v1.1)
 

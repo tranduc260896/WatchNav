@@ -44,7 +44,7 @@ final class TomTomRoutingProvider: RoutingProvider {
 
         var request = URLRequest(url: url)
         request.timeoutInterval = 12.0
-        request.setValue("VietWatchNav/1.1", forHTTPHeaderField: "User-Agent")
+        request.setValue("96DegNav/1.2", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {

@@ -96,12 +96,12 @@ jobs:
           mkdir -p build/Payload
           cp -R build/VietWatchNav.xcarchive/Products/Applications/VietWatchNav.app build/Payload/
           cd build
-          zip -qry VietWatchNav-unsigned.ipa Payload
-          ls -lh VietWatchNav-unsigned.ipa
+          zip -qry 96DegNav-unsigned.ipa Payload
+          ls -lh 96DegNav-unsigned.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VietWatchNav-unsigned-ipa
-          path: build/VietWatchNav-unsigned.ipa
+          name: 96DegNav-unsigned-ipa
+          path: build/96DegNav-unsigned.ipa
           retention-days: 30

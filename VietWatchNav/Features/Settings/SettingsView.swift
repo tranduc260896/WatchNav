@@ -51,7 +51,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Kênh truyền hiện tại")
                         Spacer()
-                        Text(viewModel.bleWatchStatusText ?? "ANCS (Bản độc lập)")
+                        Text(viewModel.bleWatchStatusText ?? "ANCS (Huawei Health)")
                             .foregroundColor(viewModel.bleWatchConnected ? .green : .secondary)
                     }
                     HStack {
@@ -65,7 +65,7 @@ struct SettingsView: View {
                 Section("Hướng dẫn bật nhận trên GT 4 (3 bước)") {
                     VStack(alignment: .leading, spacing: 8) {
                         guideRow("1", "Mở app Huawei Health trên iPhone → Thiết bị → Watch GT 4 → Thông báo.")
-                        guideRow("2", "Bật công tắc Thông báo cho ứng dụng VietWatchNav.")
+                        guideRow("2", "Bật công tắc Thông báo cho ứng dụng 96Deg Nav.")
                         guideRow("3", "Tắt mục \"Tắt tiếng khi dùng điện thoại\" nếu muốn rung cả khi mở sáng màn hình iPhone. Khi chạy xe nên khóa màn hình iPhone bỏ túi.")
                     }
                     .padding(.vertical, 4)
@@ -75,7 +75,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Ứng dụng")
                         Spacer()
-                        Text("VietWatchNav v1.1 (Free)")
+                        Text("96Deg Nav v1.2 (Free)")
                             .foregroundColor(.secondary)
                     }
                     Text("Hỗ trợ chọn đường thông minh né kẹt xe (Apple Live Traffic + Valhalla Xe máy + TomTom tùy chọn), tự rà soát tuyến nhanh hơn mỗi 3 phút, và gói dữ liệu Mini-Map Vector cho Watch GT 4.")

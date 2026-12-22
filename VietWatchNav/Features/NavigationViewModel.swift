@@ -664,7 +664,7 @@ final class NavigationViewModel: ObservableObject {
                 ancsTransport.sendTestNotification(delaySeconds: 3.0)
                 showTransientStatus("Đã hẹn gửi thử sau 3 giây — hãy khóa màn hình iPhone để xem GT 4 rung!")
             } else {
-                errorMessage = "Bạn chưa bật quyền Thông báo. Vào Cài đặt iPhone → VietWatchNav → Thông báo để bật."
+                errorMessage = "Bạn chưa bật quyền Thông báo. Vào Cài đặt iPhone → 96Deg Nav → Thông báo để bật."
             }
         }
     }

@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>vi</string>
 	<key>CFBundleDisplayName</key>
-	<string>VietWatchNav</string>
+	<string>96Deg Nav</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -25,9 +25,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>VietWatchNav cần quyền vị trí chạy nền để tiếp tục chỉ đường và gửi mũi tên sang đồng hồ Huawei Watch GT 4 khi bạn khóa màn hình điện thoại.</string>
+	<string>96Deg Nav cần quyền vị trí chạy nền để tiếp tục chỉ đường và gửi mũi tên sang đồng hồ Huawei Watch GT 4 khi bạn khóa màn hình điện thoại.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>VietWatchNav cần quyền vị trí để hiển thị bản đồ và dẫn đường theo thời gian thực.</string>
+	<string>96Deg Nav cần quyền vị trí để hiển thị bản đồ và dẫn đường theo thời gian thực.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

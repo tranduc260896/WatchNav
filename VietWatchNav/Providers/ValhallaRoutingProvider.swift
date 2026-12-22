@@ -32,7 +32,7 @@ final class ValhallaRoutingProvider: RoutingProvider {
         request.httpMethod = "POST"
         request.timeoutInterval = 12.0
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("VietWatchNav/1.1 (iOS personal navigation)", forHTTPHeaderField: "User-Agent")
+        request.setValue("96DegNav/1.2 (iOS personal navigation)", forHTTPHeaderField: "User-Agent")
         request.httpBody = try JSONEncoder().encode(payload)
 
         let (data, response) = try await session.data(for: request)
