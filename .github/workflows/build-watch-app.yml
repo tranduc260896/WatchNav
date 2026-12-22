@@ -8,7 +8,7 @@ on:
         required: false
         default: "com.vietwatchnav.app"
       skip_sign:
-        description: "Build unsigned.bin only (compile check without secrets)"
+        description: "Build unsigned.bin + hap-sign-tool.jar (for local signing without GitHub secrets)"
         type: boolean
         required: false
         default: false
@@ -16,8 +16,8 @@ on:
 jobs:
   build-watch-bin:
     name: Compile & Sign VietWatchNav.bin (GT 4)
-    runs-on: macos-latest
-    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout VietWatchNav
@@ -38,30 +38,31 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Cache OpenHarmony SDK API 9 (macOS js + toolchains)
+      - name: Cache OpenHarmony SDK API 9 (Linux js + toolchains)
         id: cache-ohos
         uses: actions/cache@v4
         with:
-          path: ~/Library/Huawei/Sdk/openharmony/9
-          key: ohos-sdk-api9-mac-js-toolchains-v1
+          path: ~/ohos-sdk/9
+          key: ohos-sdk-api9-linux-js-toolchains-v1
 
-      - name: Download OpenHarmony SDK API 9 (js + toolchains)
+      - name: Download OpenHarmony SDK API 9 (Linux js + toolchains)
         if: steps.cache-ohos.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          SDK_DIR="$HOME/Library/Huawei/Sdk/openharmony/9"
+          SDK_DIR="$HOME/ohos-sdk/9"
           mkdir -p "$SDK_DIR" /tmp/ohos
-          curl -fSL "https://repo.huaweicloud.com/openharmony/os/3.2-Release/ohos-sdk-mac-public.tar.gz" -o /tmp/ohos/sdk.tar.gz
+          curl -fSL "https://repo.huaweicloud.com/openharmony/os/3.2-Release/ohos-sdk-windows_linux-public.tar.gz" -o /tmp/ohos/sdk.tar.gz
           tar -xzf /tmp/ohos/sdk.tar.gz -C /tmp/ohos
-          # Extract only js and toolchains zips needed for Lite Wearable builds
-          for pkg in $(find /tmp/ohos -name 'js-*.zip' -o -name 'toolchains-*.zip'); do
+          for pkg in $(find /tmp/ohos -path '*/linux/*' \( -name 'js-*.zip' -o -name 'toolchains-*.zip' \)); do
             echo "Extracting $pkg"
             unzip -q -o "$pkg" -d "$SDK_DIR"
           done
           rm -rf /tmp/ohos
-          ls -la "$SDK_DIR"
-          ls -la "$SDK_DIR/js/build-tools/ace-loader"
-          ls -la "$SDK_DIR/toolchains/lib"
+          chmod +x "$SDK_DIR/toolchains/restool" || true
+          if [ ! -d "$SDK_DIR/js/build-tools/ace-loader/node_modules" ]; then
+            (cd "$SDK_DIR/js/build-tools/ace-loader" && npm install --no-audit --no-fund)
+          fi
+          ls -la "$SDK_DIR" "$SDK_DIR/js/build-tools/ace-loader" "$SDK_DIR/toolchains/lib"
 
       - name: Prepare signing secrets (if configured)
         id: signing
@@ -74,7 +75,7 @@ jobs:
         run: |
           if [ "$SKIP_SIGN" = "true" ] || [ -z "$HW_KEYSTORE_B64" ] || [ -z "$HW_CERT_B64" ] || [ -z "$HW_PROFILE_B64" ] || [ -z "$HW_SIGN_PASSWORD" ]; then
             echo "has_secrets=false" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets not fully provided — will output unsigned.bin (compile check)."
+            echo "Building unsigned.bin + local signing bundle."
           else
             mkdir -p signing/profiles
             echo "$HW_KEYSTORE_B64" | base64 -d > signing/mykey.p12
@@ -88,28 +89,29 @@ jobs:
           SIGN_PASSWORD_FILE=password.txt
           EOF
             echo "has_secrets=true" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets prepared successfully."
           fi
 
       - name: Compile (& sign) VietWatchNav.bin
         env:
-          OHOS_SDK: ${{ env.HOME }}/Library/Huawei/Sdk/openharmony/9
           HUASIDELOAD_SIGNING_DIR: ${{ github.workspace }}/signing
           HUASIDELOAD_OUT_DIR: ${{ github.workspace }}/WatchAppsOut
           HUASIDELOAD_PHONE_PACKAGE: ${{ github.event.inputs.phone_bundle_id || 'com.vietwatchnav.app' }}
           HAS_SECRETS: ${{ steps.signing.outputs.has_secrets }}
         run: |
           set -euo pipefail
+          export OHOS_SDK="$HOME/ohos-sdk/9"
           export NODE16="$(command -v node)"
+          chmod +x HuaSideloadTools/tools/build-watch-app.sh
+          chmod +x "$OHOS_SDK/toolchains/restool" || true
           if [ "$HAS_SECRETS" = "true" ]; then
-            chmod +x HuaSideloadTools/tools/build-watch-app.sh
             HuaSideloadTools/tools/build-watch-app.sh WatchApp debug
           else
             export HUASIDELOAD_SKIP_SIGN=1
-            chmod +x HuaSideloadTools/tools/build-watch-app.sh
             HuaSideloadTools/tools/build-watch-app.sh WatchApp debug
             mkdir -p WatchAppsOut
             cp WatchApp/build/out/unsigned.bin WatchAppsOut/VietWatchNav-unsigned.bin
+            cp "$OHOS_SDK/toolchains/lib/hap-sign-tool.jar" WatchAppsOut/hap-sign-tool.jar
+            cp HuaSideloadTools/tools/check-watch-bin.py WatchAppsOut/check-watch-bin.py
           fi
           ls -lh WatchAppsOut/
 
@@ -117,9 +119,9 @@ jobs:
         if: always()
         run: rm -rf signing
 
-      - name: Upload Watch App (.bin) artifact
+      - name: Upload Watch App artifact
         uses: actions/upload-artifact@v4
         with:
           name: VietWatchNav-GT4-watch-bin
-          path: WatchAppsOut/*.bin
+          path: WatchAppsOut/
           retention-days: 30

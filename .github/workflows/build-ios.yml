@@ -3,6 +3,13 @@ name: Build iOS IPA (Unsigned)
 on:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - 'WatchApp/**'
+      - 'HuaSideloadPlugin/**'
+      - 'tools/**'
+      - '.github/workflows/build-watch-app.yml'
+      - '.github/workflows/build-gt4-ble-ipa.yml'
+      - 'README.md'
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
